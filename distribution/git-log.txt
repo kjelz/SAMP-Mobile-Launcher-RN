@@ -1,0 +1,2079 @@
+commit 90b51bb9bccc1df9ab0edb9524b30345315ab00b
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Wed Dec 9 16:49:48 2026 +0000
+
+    Version v1.76.1
+
+commit 4df1c4741c144dea43c6afa0d8b6724f1ff96f51
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Wed Dec 9 16:47:47 2026 +0000
+
+    build: fix DeprecationWarning about count in make_manual.py
+    
+    (cherry picked from commit aae3e3856277b788eacb204d7e3d3b452524e5f3)
+
+commit 84f9f119e809422a795ef978c4c8d58a1f216dc0
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 13:22:31 2026 +0000
+
+    local: fix reads following a skipped symlink out of the root GHSA-m37p-m8f8-xmgf CVE-PENDING
+    
+    Without -L/--copy-links or -l/--links the local backend skips symlinks
+    when listing, but NewObject still returned a symlink asked for by name
+    and Open and Hash followed it. Anything looking an object up by name,
+    such as rclone serve restic, could read the file the symlink pointed
+    to outside the served directory, and setting its modification time or
+    metadata changed the target's times, mode or owner.
+    
+    NewObject now returns "object not found" for a symlink unless -L is in
+    use, as it already did with -l. Open and Hash refuse to read through a
+    symlink the file was replaced with after it was found, and on Unix use
+    O_NOFOLLOW so this can't be raced.
+    
+    (cherry picked from commit cfc675a2bf7edb2cdae838878508be4de8591121)
+
+commit 4d05b315379144ebf8b30d1d5e54e74b930efeae
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 11:56:12 2026 +0000
+
+    local: fix writes following a skipped symlink out of the root GHSA-m37p-m8f8-xmgf CVE-PENDING
+    
+    Without -L/--copy-links or -l/--links the local backend skips symlinks
+    when listing, but Object.Update and OpenWriterAt opened the path with
+    O_CREATE|O_TRUNC which followed a symlink at the final component.
+    Because the symlink was invisible, a write to its name looked like
+    creating a new file, so a client of rclone serve webdav/ftp/sftp/s3/nfs
+    or mount could overwrite or create the file the symlink pointed to,
+    outside the served directory.
+    
+    Writes to a path which is a symlink are now refused with "can't write
+    through symlink without -L/--copy-links", and on Unix the open uses
+    O_NOFOLLOW so the check can't be raced. With -L the symlink is still
+    treated as the file it points to, and the normal copy path, which
+    renames a .partial file over the destination, still replaces the
+    symlink. Symlinked parent directories are unaffected.
+    
+    (cherry picked from commit 367d723e2b3a61118159da82e818aaa1d4d329e8)
+
+commit 772b654f160c6e205802aa333f48b59111132979
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Wed Dec 2 16:33:28 2026 +0000
+
+    serve s3: fix copy from an empty source bucket reading files in the serve root GHSA-4676-56q3-3xcf CVE-PENDING
+    
+    An x-amz-copy-source of "//file" parses to an empty bucket name and the
+    key "file". The empty bucket passed the bucket existence check, as
+    VFS.Stat("") is the serve root, and bucketObjectPath joined it to the
+    key, so CopyObject and UploadPartCopy could copy any file in the root
+    of the served remote, which is not in any bucket, into a bucket where
+    it could then be read. With no --auth-key this needed no credentials.
+    
+    bucketObjectPath now rejects a bucket name which isn't a single path
+    segment with NoSuchBucket.
+    
+    This fixes an incomplete fix of GHSA-8v25-v8p6-qf7v.
+    
+    (cherry picked from commit 353c88e5f1c04aa8852097dd0839dd34b7a38444)
+
+commit b5e2a3f0360af8d2c58e1037630f8bfb2ab00967
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 14:53:19 2026 +0000
+
+    serve restic: fix --private-repos bypass by uploading a symlink with --links GHSA-5wv3-crj9-jw4r CVE-PENDING
+    
+    When serving a local directory with --links a user could upload a file
+    named "name.rclonelink" into their own repository with a body pointing at
+    another user's. This became a symlink which stayed inside the directory
+    being served, so the user could then read, write and delete files in the
+    other repository through it, despite --private-repos.
+    
+    Refuse uploads of names ending in ".rclonelink", which restic never uses.
+    
+    (cherry picked from commit 300c2aa11e2ec75cc95be7efc5a2bbc5cf1d9f07)
+
+commit 091636a068a2ed46dc3e1c162e44e76e357f0509
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 14:53:04 2026 +0000
+
+    local: fix --links moves taking files from outside the root GHSA-5wv3-crj9-jw4r CVE-PENDING
+    
+    With --links, Move and DirMove used an ordinary path for the source. An
+    object found earlier, for example one cached by the VFS, whose directory
+    was then replaced by a symlink uploaded as a ".rclonelink" file was moved
+    from wherever the symlink pointed. A client of serve webdav could use this
+    to take files from outside the directory being served.
+    
+    Check the source through os.Root before moving it. This doesn't close the
+    race where the directory is swapped between the check and the move.
+    
+    (cherry picked from commit 6b4e6f531dcfdacf849dfdae03b0f35e195953a6)
+
+commit d2e734a22a7deb5476e7d351b74d1a004b67c36a
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 14:52:15 2026 +0000
+
+    local: fix --links reading outside the root through a planted symlink GHSA-5wv3-crj9-jw4r CVE-PENDING
+    
+    With --links a "name.rclonelink" upload makes a symlink which may point
+    anywhere. Writes through it were refused, but looking up, listing and
+    reading files used ordinary paths. A client of a server such as serve
+    restic or serve webdav could upload a directory symlink and read files
+    outside the directory being served. With serve webdav it could also move
+    files and directories found that way into the directory being served,
+    removing them from where they were.
+    
+    With --links, objects are now looked up and read and directories listed
+    through os.Root, so a path through a symlink leaving the root is not
+    found. Symlinks with relative targets which stay inside the root still
+    work as before.
+    
+    Also correct the comment on symlink creation to say that it replaces an
+    empty directory, which a sync needs when a directory becomes a symlink.
+    
+    (cherry picked from commit 3ec9585a221376701d04881b4f40a7cb1ddbfce9)
+
+commit e1fa7a7358aaafab7387f939f127bf173d1d99ad
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 15:50:03 2026 +0000
+
+    lib/http: fix client certificate users being able to log in as other users with --auth-proxy GHSA-hr55-97hj-34hr CVE-PENDING
+    
+    When --client-ca or --user-from-header was in use with --auth-proxy,
+    the user from an Authorization: Basic header was used in preference to
+    the one which had been verified. A client certificate login is passed
+    to the proxy program as the user with an empty password, so a client
+    with any valid certificate could send "victim:" and the program
+    couldn't tell that from victim logging in with their certificate.
+    
+    This affects serve http and serve webdav. With --user-from-header it
+    needs the reverse proxy to pass on the client's Authorization header.
+    
+    Refuse basic auth unless it is for the verified user. Refusing only
+    empty passwords isn't enough, as a program which relies on the user
+    having been verified may not look at the password. The password is
+    still passed to the program if the user matches, so it can be used as
+    a second factor.
+    
+    Basic auth for a different user is refused rather than ignored so the
+    client can't end up with a different user's files to the ones it asked
+    for.
+    
+    Setting --user or --htpasswd turned off verifying the user, even though
+    they aren't used with --auth-proxy, so this was also possible with
+    those. Always verify the user when using --auth-proxy.
+    
+    (cherry picked from commit cc48c2ca4cfc154a81911c0edb170c2785c44bb8)
+
+commit b19e36126048bab3fefcf0e79acf8e46a7adfdaf
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 12:50:42 2026 +0000
+
+    lib/http: fix client certificate user being read from an unverified certificate GHSA-hr55-97hj-34hr CVE-PENDING
+    
+    When --client-ca was in use with no other authentication, the user name
+    was taken from the first certificate sent by the client which had a
+    Common Name. Only the leaf certificate, and the chain linking it to the
+    CA, are verified, so a client whose own valid certificate had no Common
+    Name could send any certificate it liked after it and be logged in as
+    the user named there.
+    
+    This let such a client reach another user's data in serve restic
+    --private-repos and in serve http/webdav with --auth-proxy, and use
+    servers, including the rc, which would otherwise have refused it.
+    
+    Only use the Common Name of the verified leaf certificate.
+    
+    (cherry picked from commit 6e7513d71ba4ed0a5575ac1f5a0e1989632aa848)
+
+commit afaea61c194ecbf9b09daefc777a0c8c1a3f22de
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 15:25:42 2026 +0000
+
+    config: stop saved values breaking the config file or reading other keys GHSA-3q5q-6wjr-539h CVE-PENDING
+    
+    A value starting with """ was saved unescaped, but is read as a quoted
+    value. Without closing quotes this made the whole config file fail to
+    load, and with them the quotes were lost.
+    
+    A value with %(key)s in was replaced with the value of the other key
+    when it was read back, so a malicious server could get rclone to send
+    it another key of the remote as, for example, a token. A value which
+    referred to itself twice doubled in size each time it was expanded
+    until rclone ran out of memory.
+    
+    Refuse to set values like these in the config file, as is done for
+    newlines. Short values starting with """ and those which also have a
+    backtick in are read back correctly so are still allowed, and
+    references in hand edited config files are still expanded.
+    
+    Use the same check for the token in the seafile 2FA config so it
+    doesn't remove the password if the token can't be saved.
+    
+    (cherry picked from commit c1b219e58578ec6e4f4121f470eb06dd253a0e8a)
+
+commit 1257a8101ba3999b50a541eb427e72c7de4b94f8
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 13:03:44 2026 +0000
+
+    seafile: fix 2FA config discarding the password if the server returns an invalid token GHSA-3q5q-6wjr-539h CVE-PENDING
+    
+    A token with a newline in can't be stored in the config file, but the
+    2FA config would still report success and remove the password, leaving
+    a remote which couldn't log in. Report an error and offer to retry
+    instead.
+    
+    (cherry picked from commit 6de5b7e612d402004aaf82dafd45ed954c34c6ea)
+
+commit 45b8139b14c22a6f642be2b26b63d8d11bde33a8
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 13:03:17 2026 +0000
+
+    config: stop newlines in saved values adding keys and remotes to the config file GHSA-3q5q-6wjr-539h CVE-PENDING
+    
+    The config file writer doesn't escape newlines, so a value with one in
+    was read back as extra keys of the remote or as extra remotes. Some
+    backends save strings returned by the server in the config file, so a
+    malicious server could use this to change the user's config.
+    
+    Refuse to set any section, key or value with a newline in the config
+    file. Trailing line endings on values are removed, as they were
+    previously lost when the file was read back.
+    
+    A carriage return which isn't followed by a newline is read back
+    unchanged so it can't add keys or remotes. These are still allowed, as
+    refusing to save one could lose an existing value when renaming a
+    remote.
+    
+    (cherry picked from commit 022791801b687837ba0520feba337e06214a9a4a)
+
+commit 154c73df82af38fb55387c806773f66810a250ff
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 13:14:00 2026 +0000
+
+    cache: fix panic on names from the remote which escape the root GHSA-5f2f-778v-7g74 CVE-PENDING
+    
+    If the cache remote had a root, then a change notification or a
+    listing entry with leading ".." segments could resolve to a path
+    shorter than the root. Trimming the root from it panicked with slice
+    bounds out of range, crashing rclone.
+    
+    Ignore change notifications and listing entries which escape the root
+    before they get into the cache database. Don't return any which are
+    already there, and make trimming the root from a path outside it
+    return a remote which escapes the root rather than panicking or
+    returning an unrelated name.
+    
+    (cherry picked from commit a06cdc23360c8e72be9533b44773763fc7426b58)
+
+commit 7c2da09a1c3756eded605abe74b6fa9f7a59cafa
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 13:12:16 2026 +0000
+
+    cache: fix deleting directories outside the cache data directory GHSA-5f2f-778v-7g74 CVE-PENDING
+    
+    The cache backend joined the names of objects and directories onto its
+    chunk directory without checking that the result was still inside it.
+    The names come from the wrapped remote, so a malicious server could
+    make the backend recursively delete, read or write outside the chunk
+    directory by using names with leading ".." segments. A change
+    notification with such a name was enough to delete a directory tree.
+    
+    Build all the paths on disk with helpers which encode the leading ".."
+    segments, so the result is always inside the data directory. This
+    includes the paths read back from the database, so it also covers
+    entries which were stored there by an earlier version.
+    
+    The paths are encoded rather than refused so that caching keeps
+    working for remotes whose own root starts with "..", e.g.
+    cache:../shared.
+    
+    (cherry picked from commit beb0fc27aece00f85e4879feb986bd61f13766fd)
+
+commit 87865a1e272c3d43b75a114a1481e953956d63bc
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 14:24:24 2026 +0000
+
+    gitannex: fix command execution from shared git-annex config GHSA-vmj2-h639-gg4g CVE-PENDING
+    
+    git-annex stores the rcloneremotename of a special remote in the
+    git-annex branch, so it can be set by anyone who can push to the
+    repository. rclone accepted connection strings there, so backend
+    options which run commands, such as sftp ssh, could be used to run
+    commands on the machine of anyone using the special remote.
+    
+    Adding options to a configured remote is no safer than using a backend
+    directly as the type can be overridden too, and wrapping backends can
+    nest another connection string in their options, so only accept the
+    names of configured remotes. Anyone using options here should put them
+    into a remote in their rclone config instead.
+    
+    The remote name was also only validated by INITREMOTE but git-annex
+    only sends that when a remote is initialized or enabled. TRANSFER,
+    CHECKPRESENT and REMOVE passed whatever value git-annex returned
+    straight to the backend, so validate it in each of these too. An
+    invalid name gives CHECKPRESENT-UNKNOWN rather than
+    CHECKPRESENT-FAILURE as the latter tells git-annex that the content is
+    not there.
+    
+    Remotes defined by environment variables are listed in lower case, but
+    can be used in any case, so look the remote up the same way as it is
+    when it is used to keep mixed case names working.
+    
+    The tests still use connection strings as the integration tests need
+    them.
+    
+    (cherry picked from commit 3e2af93099841650a9ada03db9f3740bc4e09103)
+
+commit a5ad21e4525b62dcde32f949b0ffed8d46fc1fcd
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 17:56:29 2026 +0000
+
+    rc: fix options set for a single call changing the global options GHSA-78p8-rcgv-5g28 CVE-PENDING
+    
+    Options passed to an rc call with _config or _filter should only apply
+    to that call. However they were unmarshalled into a shallow copy of
+    the current options and unmarshalling JSON reuses existing slices and
+    pointers. This meant options which are lists, e.g. --metadata-mapper,
+    --header or --exclude, were overwritten in the global options too if
+    they were already set.
+    
+    Fix this by making sure the options don't share any memory with the
+    originals before parsing into them.
+    
+    (cherry picked from commit e05229d2056f30230e469e048efe3050facc5187)
+
+commit 28e9e6df4cf1afd58152852097f3fef6a2d377a5
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 17:56:19 2026 +0000
+
+    rc: fix unauthenticated calls reading local files with filter options GHSA-5vmm-fpmj-hqm4 CVE-PENDING
+    
+    The config and filter options, e.g. _config, _filter or filter_from,
+    were parsed before every rc call, including the calls which don't need
+    authentication such as rc/noop. Parsing filter options opens the local
+    files named, and the error for a malformed line quotes that line. This
+    meant an unauthenticated user could read the first malformed line of
+    any file rclone could read, including all of /proc/self/environ.
+    
+    Don't parse config or filter options when the rc server has no
+    authentication set up and --rc-no-auth isn't in use. They are ignored
+    rather than refused so that clients which add them to every call carry
+    on working. None of the calls which can be used in that state act on
+    them.
+    
+    (cherry picked from commit b1567bec629a945ce724ee2a89302134030e8119)
+
+commit 2d585701db297d7a8f1590fd633de05d8dc89f81
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 23 12:34:16 2026 +0000
+
+    cache: make cache data private GHSA-v5v6-qgjq-r9hx CVE-PENDING
+    
+    The cache backend created its db, chunk and temp upload directories
+    and the cached chunk files with os.ModePerm, so under the usual umask
+    022 they ended up world readable (0755) and any other local user able
+    to traverse the parent directories could read the cached file data.
+    
+    Create the directories as 0700 and the chunk files as 0600, matching
+    the VFS cache. Create its database file as 0600.
+    
+    When the cache is opened, chmod the backend's own chunk directory to
+    0700 and its database file to 0600. Parent directories are left alone
+    as they may be user supplied shared directories. Failure to chmod is
+    logged but is not fatal.
+    
+    (cherry picked from commit bfead67df71f89ee890f195985b50aa51476edb2)
+
+commit 64dd906b46c9d8390b31b4914fd64c6623465439
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 17 12:38:54 2026 +0000
+
+    serve webdav: keep WebDAV locks seperate with --auth-proxy GHSA-gfgg-6j9x-grfq CVE-PENDING
+    
+    With --auth-proxy every user shared one in-memory lock system, so a
+    lock taken by one user on a path blocked writes, moves, deletes and
+    locks by every other user on the same relative path in their own
+    backend, and any user could UNLOCK another user's lock by presenting
+    its (sequential, guessable) lock token.
+    
+    Give each auth proxy backend its own webdav handler with its own lock
+    system, keyed on the backend's config string. The proxy names that
+    after the user, credentials and client IP, the same identity it uses
+    to choose the backend, so lock names and tokens from one user's
+    backend never apply to another's, and locks survive the VFS expiring
+    from the proxy's cache.
+    
+    (cherry picked from commit 0bbf02fc1ab70c146eb996018e6e1cf8aec76efb)
+
+commit cd2471b07f1463f04b32eb0977e0de8df2865244
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 23 15:33:00 2026 +0000
+
+    local: fix --links server-side copy on macOS escaping the destination GHSA-g3mf-7mc3-g25h CVE-PENDING
+    
+    On macOS with --links, server-side Copy checked the destination
+    directory through os.Root but then cloned the file to an unrestricted
+    path. If another process replaced a destination directory with a
+    symlink between the two, the clone followed it and could create or
+    overwrite a file outside the destination.
+    
+    With --links the parent of the destination is now opened through
+    os.Root, and the file is cloned into it with clonefileat and renamed
+    into place with renameat, both relative to that directory.
+    
+    Unlike the copyfile call used without --links, clonefile doesn't fall
+    back to copying the data if the clone isn't possible, for example
+    across volumes or on filesystems other than APFS. Copy returns
+    fs.ErrorCantCopy in that case so rclone does a normal copy instead.
+    
+    (cherry picked from commit 65e8456faeeee22c5b657b9cfe12af5e5bd54093)
+
+commit 1796972700245b3caca141f069596fd216c45e0f
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 23 15:32:55 2026 +0000
+
+    local: fix --links DirMove escaping the destination via a swapped symlink GHSA-g3mf-7mc3-g25h CVE-PENDING
+    
+    With --links, DirMove created the parent of the destination through
+    os.Root but then renamed the directory with an unrestricted os.Rename.
+    If another process replaced a destination directory with a symlink, or
+    on Windows a junction, between the two, the rename followed it and
+    could place the directory outside the destination.
+    
+    DirMove now uses the same confined rename as Move. Renaming onto the
+    destination root itself isn't confined as the root is trusted.
+    
+    (cherry picked from commit 65469c86bae11b30f8a49900703a02a5c0653d3b)
+
+commit ebdeb16ce3d245a73eff3b9d86774e850897927e
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 23 15:32:40 2026 +0000
+
+    local: fix --links Move escaping the destination via a swapped symlink GHSA-g3mf-7mc3-g25h CVE-PENDING
+    
+    With --links, Move checked the destination directory through os.Root
+    but then renamed the file with an unrestricted os.Rename. If another
+    process replaced a destination directory with a symlink, or on Windows
+    a junction, between the two, the rename followed it and could
+    overwrite a file outside the destination.
+    
+    Move now confines the rename to the destination. The parent of the
+    destination is opened through os.Root and the rename is made relative
+    to it - with renameat on unix and NtSetInformationFile on Windows - so
+    it is still a single atomic rename and the source may be anywhere. On
+    other platforms a source outside the destination is first parked in
+    the destination root, which is trusted, then renamed into place
+    through os.Root.
+    
+    (cherry picked from commit cd46b73b37c7b812906ff032600386ffee1404b7)
+
+commit 78e12810ea9dbbdb1473cb3f361e425903eb8ab1
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 10 10:36:39 2026 +0000
+
+    docs: warn that --rc-no-auth on localhost lets any local user or program control rclone GHSA-2cg3-8p9w-22jx
+    
+    The rc docs only warned against using --rc-no-auth on a non-loopback
+    bind, which implied a loopback bind was safe. Say in the security
+    section, under --rc-no-auth and in the `rclone gui` help that every
+    user and program on the machine can use the rc without authentication,
+    and suggest a unix socket as an alternative.
+    
+    (cherry picked from commit 0ca6761e13d387335c60b3984dc532abc93aa767)
+
+commit 2fd4c3c093236616178abb8849200d78e4f18f98
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 10 10:00:00 2026 +0000
+
+    rc: refuse unknown Host names on loopback to stop DNS rebinding GHSA-2cg3-8p9w-22jx CVE-PENDING
+    
+    The rc server accepted any Host header. When it was running without
+    authentication, for example with --rc-no-auth or `rclone gui
+    --no-auth`, a web page could use DNS rebinding to point its own domain
+    at 127.0.0.1 and read the responses as same-origin, e.g. config/dump.
+    
+    When the rc has no authentication configured, plain HTTP requests
+    arriving on a loopback address are now refused with 403 unless the Host
+    is an IP address, localhost or a subdomain of localhost. The address
+    the connection arrived on is checked, so this applies to
+    --rc-addr :5572 as well as the default localhost:5572. Requests over
+    TLS, unix sockets and non-loopback addresses are not checked.
+    
+    A new --rc-allow-host flag adds extra accepted names, for example for
+    a reverse proxy passing on the original Host header, and
+    --rc-allow-host "*" disables the check.
+    
+    The other servers built on lib/http (serve http, webdav, restic, s3
+    and metrics) are not changed as that would break existing reverse
+    proxy setups. Their help now warns that an unauthenticated server on
+    localhost can be reached by web pages using DNS rebinding.
+    
+    (cherry picked from commit e3087454775a38490e1df442a71617056f7b8b65)
+
+commit fda0e4d11b665c9234d159282a03990710876c56
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 10 09:55:38 2026 +0000
+
+    rc: refuse cross-origin POST requests from browsers GHSA-2cg3-8p9w-22jx CVE-PENDING
+    
+    With --rc-no-auth (or `rclone gui --no-auth`) any web page open in the
+    user's browser could access the rc on localhost. Browsers send
+    multipart/form-data and application/x-www-form-urlencoded POSTs
+    cross-origin without a CORS preflight, so a page could call, for
+    example, operations/uploadfile.
+    
+    The rc server now rejects POSTs which net/http's CrossOriginProtection
+    identifies as cross-origin via the Sec-Fetch-Site or Origin headers.
+    The origin set with --rc-allow-origin is trusted, and
+    --rc-allow-origin "*" disables the check. Non-browser clients don't
+    send these headers so are unaffected.
+    
+    POSTs with Content-Type application/json are not checked. Browsers
+    won't send those cross-origin without a CORS preflight, which fails
+    unless --rc-allow-origin allows it, so this keeps clients working which
+    send an Origin header but aren't browsers, such as some Electron and
+    Tauri apps.
+    
+    Nor are requests with no Sec-Fetch-Site header whose Origin has a
+    scheme other than http or https, such as tauri://localhost. A web page
+    can't have such an origin, so these come from desktop apps with an
+    embedded web view. This keeps rclone-ui working, which sends most of
+    its POSTs with query parameters and no Content-Type.
+    
+    GETs to --rc-serve URLs could do harm without the page reading the
+    response too, as instantiating an inline remote such as
+    [:sftp,ssh=cmd:] runs a command. GETs which are identified as
+    cross-origin in the same way are now treated as unauthenticated, so
+    can only use remotes in the config file.
+    
+    (cherry picked from commit 4f5262a73072cf52e4850696cddbc6e90d5917ea)
+
+commit 3a945651a6de28e156cf2b5459c4781e59248b12
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 17:30:11 2026 +0000
+
+    build: fix multiple CVEs by upgrading to go1.27.5
+    
+    - CVE-2026-97053: net/http: HTTPS proxy HTTP/2 connection pooled under target authority
+    - CVE-2026-97044: net/http: excessive CPU consumption in IDNA processing
+    - CVE-2026-97050: encoding/json: excessive memory consumption from unused JSON errors in decoding
+    - CVE-2026-97049: mime/multipart: small field names can pin large Content-Disposition headers in memory
+    - CVE-2026-97048: net/http, net/http/httputil, mime/multipart: excessive allocations in media type parsing
+    - CVE-2026-97047: net/http/httputil: excessive CPU usage in ReverseProxy when forwarding many trailers
+    
+    This also updates the go1.26 test job to go1.26.12 which contains the
+    same fixes.
+    
+    (cherry picked from commit 7b2cb79d863b90b08da9dcf318e2cad4f1152959)
+
+commit ee2ec5f9ac516c1d1644f06b30719c92d386cf63
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 10 12:10:28 2026 +0000
+
+    rc: refuse inline remotes and connection string parameters in --rc-serve URLs
+    
+    With --rc-serve a GET of a URL such as /[:sftp,ssh=cmd:]/ instantiated
+    the inline remote, which runs a command, provided the rc had
+    authentication configured or --rc-no-auth was in use.
+    
+    A web page can make a browser send such a GET with an <img> tag, and
+    the browser will add any credentials it has cached for the rc.
+    Browsers only mark these requests as cross-origin when they are sent to
+    localhost or over HTTPS, so for an rc server on another address rclone
+    could not tell the request came from a web page.
+    
+    Inline remotes and connection string parameters in --rc-serve URLs are
+    now always refused. Remotes in the config file can still be served,
+    as can bare local paths if authentication is configured or
+    --rc-no-auth is in use.
+    
+    The exception is [:local:/path] without parameters, which is the same
+    as the bare local path [/path] and is treated as one. rclone-ui uses
+    this form to preview local files.
+    
+    This changes the rule introduced for CVE-2026-49980 where
+    authentication or --rc-no-auth allowed everything on the serve path.
+    
+    (cherry picked from commit 3f8764db81dc28fad6e0df99fdcc70bbc4ca36ac)
+
+commit c64f67c1d6b14d169480048c52260ddcdfc9dabd
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 14:54:11 2026 +0000
+
+    docs: add CVE numbers for v1.76.0 security advisories to changelog
+    
+    (cherry picked from commit 6da932d5ef9146d7577351cdf76b3ffc8e53a0ef)
+
+commit 8174cbc6fe1cac7065c8e118e6352361899d98b0
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 12:54:35 2026 +0000
+
+    docs: update sponsors
+    
+    - add Watchgoose as a sponsor
+    - fix CESNET label
+    
+    (cherry picked from commit 63cf062cf42e36bf33c51706bd56e674e76567ab)
+
+commit d3a36f4f9bc526965578c7e427c0d495c623737f
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 13:05:10 2026 +0000
+
+    docs: include sidebar, navbar and toc as partials so hugo server reloads them
+    
+    (cherry picked from commit 1516e6f1c8ac3f5f46692cc3afa8f3b011da3c5b)
+
+commit 72973ef62d66cb5e35717a6039468e4dbc3c236d
+Author: Benjamin B <berard.benjamin1@free.fr>
+Date:   Sun Nov 8 20:48:32 2026 +0100
+
+    docs: add Leviia Next and Siimply by Leviia to WebDAV providers
+    
+    (cherry picked from commit 54c18d76f5af0a29d9a4c90e59adce1e6580af11)
+
+commit e5cf767dc49ee8e4eb5196cb4f4a47c6ec7e2b6e
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 14:56:45 2026 +0000
+
+    gui: update embedded release to 1.2.3
+    
+    (cherry picked from commit 3e3c647ef2dd596c9c84d759ff15f7d39708b6e1)
+
+commit 40d029f8596693dfdd08b8170ded950cabd66cd0
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 12:42:08 2026 +0000
+
+    linkbox: fix go vet warning about copying the web token mutex
+    
+    (cherry picked from commit f21f2a926b124ee69d4f4676aad70d193fc342bf)
+
+commit f45188210b65f93dbeb40eb4e74674637c1b527b
+Author: b84330808 <b84330808@gmail.com>
+Date:   Fri Nov 13 15:52:00 2026 +0900
+
+    archive: fix create and extract counting the data twice in the stats - fixes #8979
+    
+    Before this change `rclone archive create` to a remote accounted each
+    source file as a transfer and the archive upload as another one, so
+    `-P` showed about twice the size of the data. `rclone archive extract`
+    had the same problem the other way round: it accounted the archive
+    download as well as each extracted file, and a zip archive, which is
+    read out of order, could count for more than its size.
+    
+    This accounts only the side which is written: the archive upload for
+    create and the extracted files for extract. When nothing is written
+    (create to stdout, or `--dry-run`) reading is accounted as before.
+    
+    (cherry picked from commit 01b41146a4cfde9836c468a13cd73b8766fd416a)
+
+commit 0be4c25cb1ebd2b4f11f15b50545c30b43e583f9
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Dec 7 12:17:39 2026 +0000
+
+    build: update github.com/willscott/go-nfs v0.1.0 to fix potential crash
+    
+    This fixes a bug where an unauthenticated TCP client can stop a
+    supported Linux/386 build of rclone serve nfs with a single 48-byte
+    MOUNT request. The parser accepts an unchecked uint32 path length and
+    uses it as a Go slice length. A declared length of 0xffffffff exceeds
+    the 32-bit maximum int, triggering an unrecovered makeslice: len out
+    of range panic that exits the entire server process.
+    
+    Thanks to @Saku0512 for reporting this to us then upstream.
+    
+    (cherry picked from commit 9e3390b7c5cb0a16d0a2a89ae6c1cd4fb1120569)
+
+commit 97935e70919683bfed7822387bf6acd44db6f976
+Author: Soheil Fakour <soheil.fakour@gmail.com>
+Date:   Fri Dec 4 06:41:53 2026 -0500
+
+    build: fix security advisory by upgrading github.com/pkg/sftp to v1.13.13
+    
+    pkg/sftp v1.13.13 fixes a security advisory (see its release notes)
+    and carries the parser hardening from v1.13.12, which rejects
+    malformed server replies instead of reading past them.
+    
+    The other half of #10417, the go.opentelemetry.io/otel metric
+    alignment, is already at v1.47.0 on master.
+    
+    Fixes #10417
+    
+    (cherry picked from commit 2884f218a14ffca51dee2b29eca395b1e4c0d020)
+
+commit 11303b45d336d34c88be479400ef7cd42781e715
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Sat Nov 7 17:51:35 2026 +0000
+
+    serve dlna: fix SSDP discovery not working - fixes #10276
+    
+    github.com/anacrolix/dms v1.8.0 added IPv6 SSDP support which requires
+    the multicast address to be set in ssdp.Server. rclone wasn't setting
+    it so creating the SSDP socket failed and the error was ignored,
+    meaning DLNA clients could no longer discover the server.
+    
+    (cherry picked from commit edae8a0b2c3ab2127bc7219406314ea6f2aeb59b)
+
+commit 3cddceb14b925a3ac7e8f6845d865569da944f8d
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    vfs: fix failed symlink creation being reported as successful
+    
+    The errors from writing the link and closing the file were ignored.
+    
+    (cherry picked from commit e6d80ec87b0bc22f2d723f4e991bdeeebc24eb8e)
+
+commit d7b63184d9d2ba003bf38b1168a9c5fdf139ca6f
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    operations: fix errors hashing downloaded files not being counted
+    
+    The error was shadowed so errors making the hasher, reading the file and
+    making the sum weren't passed to tr.Done.
+    
+    Count the returned error so it isn't counted again by the caller.
+    
+    (cherry picked from commit 13fa353242e64d13a31c70f10a00ab1f864f5546)
+
+commit dd01b2b9b014dc2f522cbbb83293eefe1540c992
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    test info: report errors closing the JSON file
+    
+    The close error was stored in a variable which was never read.
+    
+    (cherry picked from commit ce1df29dceffa23fa2cdc0032c726f6c59219b34)
+
+commit be83935194a4b31d54f544c92cb34b85e574d1ad
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    cmount: fix trace log of Readlink not showing the link path
+    
+    The link path was evaluated when the defer statement was executed, at
+    which point it was always empty.
+    
+    (cherry picked from commit ccd89971a723fe6e60b9bdd1e89b4e84be6417b5)
+
+commit 72c20d6a98e617d57ea99d73551fe5e1cb5315cb
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    archive list: fix errors being counted twice or not recorded on the transfer
+    
+    Errors returned without being assigned to err weren't passed to tr.Done
+    and those that were got counted again by the command.
+    
+    (cherry picked from commit 0fe1497861506da9d257056fc5153a64812f132d)
+
+commit fe23e5c13b3d181ec2b280dfe5abbe74c9d25078
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    archive extract: fix failures not being recorded on the transfer
+    
+    The error passed to tr.Done was evaluated when the defer statement was
+    executed, at which point it was always nil.
+    
+    Count the returned error so it isn't counted again by the command.
+    
+    (cherry picked from commit 61437a92218868231759581b9f6747328855d4aa)
+
+commit 0b3c00972b697301a097d2b8a684100bbf78939d
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:14 2026 +0000
+
+    storj: fix debug log always reporting a successful connection
+    
+    The error was evaluated when the defer statement was executed so the
+    debug was always "connected: <nil>".
+    
+    (cherry picked from commit ec4fea6ca12e71ff46cc58208c60d348fed48b56)
+
+commit 31d04a0bfa471d4e1b7cb9c53705b0a5fb1ce089
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 16:50:13 2026 +0000
+
+    smb: fix broken connections being reused after a failed operation
+    
+    The error passed to putConnection in List, DirMove and SetModTime was
+    evaluated when the defer statement was executed, at which point it was
+    always nil. This meant that the connection was never checked after an
+    error and was returned to the pool even if it was broken.
+    
+    putConnection now sees translated errors, so treat those as regular SMB
+    errors to avoid an extra ECHO request for missing directories.
+    
+    (cherry picked from commit bc57af4445e0280da13967e975ccc6ee4753ed3a)
+
+commit aa71cdafcf170ed0fa85236ef653e45b751f7c2a
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 10:43:05 2026 +0000
+
+    sftp: fix broken connections being reused after a failed remote command
+    
+    The error passed to putSftpConnection in run was evaluated when the
+    defer statement was executed, at which point it was always nil. This
+    meant that the connection was never checked after a failed command and
+    was returned to the pool even if it was broken.
+    
+    (cherry picked from commit 978531ad560555efb3f8f8a9babde8e0cff62599)
+
+commit 01b642da2a8c00e7ba77db8ae863b43b4b24898c
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Wed Dec 2 17:33:22 2026 +0000
+
+    vfs: fix TestDir* modtime checks on remotes with directory modtimes in the future
+    
+    TestDirCreate, TestDirMkdir, TestDirRemoveName and TestDirRename
+    checked that the directory modtime was After the one read from the
+    remote. OpenDrive sets a folder's modtime 2-4 seconds in the future
+    after an upload, so setting the modtime to time.Now() made it go
+    backwards and the tests failed intermittently.
+    
+    Check instead that the modtime lies between the times taken just
+    before and just after the operation.
+    
+    (cherry picked from commit a0fcd9aab53f36ac045386223c4c4ece3b82d4aa)
+
+commit 0e146be86a86720d95bb51d7e5b5d2fcfef72e64
+Author: wjc <2821296948@qq.com>
+Date:   Thu Dec 3 02:14:26 2026 +0800
+
+    mailru: fix incorrect file count in large directories
+    
+    This implement pagination in for large directories in mailru.
+    
+    It also implements the ListP interface so these can be accounted properly.
+    
+    Co-authored-by: chaogeshuodiannao <chaogeshuodiannao@users.noreply.github.com>
+    (cherry picked from commit 1354526f430f1654175a86f39ea32990b2e9e8cc)
+
+commit 6345f911d780c3d8174a0684a436c31a2defac1d
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Tue Dec 1 19:19:39 2026 +0200
+
+    protondrive: fix rclone config redacted showing the 2fa code
+    
+    (cherry picked from commit 52c870b2e5855c4c0ea7f9c9db76ca237a95e24c)
+
+commit 5de61473d55d1081f75dc560a12160fb9b88598e
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Tue Dec 1 19:19:39 2026 +0200
+
+    mega: fix rclone config redacted showing the 2fa code
+    
+    (cherry picked from commit 852e86dd1c0b6f6815f50174e6ed42a2f7cf3c58)
+
+commit 06e8669ab2ed5c4d19360e10c9bc2a804a5215cf
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Oct 2 20:05:40 2026 +0300
+
+    config: mark tokens, client secrets and 2fa codes asked during setup as sensitive
+    
+    add fs.ConfigInputSensitive, which works like fs.ConfigInput but marks
+    the question as sensitive, so tools using config/create and
+    config/update can hide the answer. the answer is not obscured, so the
+    backends read it as before, and rclone config in a terminal is
+    unchanged.
+    
+    use it for these questions:
+    
+    - oauth: config_token and config_verification_code
+    - drive and google photos: the client secret
+    - jottacloud: config_login_token and config_auth_code
+    - iclouddrive: config_2fa and config_2fa_sms
+    - internxt and seafile: config_2fa
+    
+    also mark filen's config_2fa, which can be left blank.
+    
+    (cherry picked from commit 2638faf756eb2d0e657b27996652a0bf47ae3897)
+
+commit 8ac2d74a5586fadbc30ee0468e881fd060004b59
+Author: sohailshk <122166523+sohailshk@users.noreply.github.com>
+Date:   Sat Nov 21 16:30:49 2026 +0530
+
+    docs: fix the rooted regexp filter example
+    
+    `/{{.*\.jpe?g}}` is listed as not matching `/dir/file.jpg`, but `.*`
+    matches `/` (as the regexp section of the same page warns), so it does
+    match. Use `[^/]*` so the example does what its table row says.
+    
+    Before: rclone lsf -R --include '/{{.*\.jpe?g}}' lists dir/file.jpg
+    After:  rclone lsf -R --include '/{{[^/]*\.jpe?g}}' lists only the
+    top level files
+    
+    (cherry picked from commit 3fc90fc073c2207227538fa8f69bce547c1bfcee)
+
+commit 0482c11d62e79011a075d7c5556ddfe1d6352a79
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 30 12:50:42 2026 +0000
+
+    lib/transform: stop --name-transform making path segments of . or ..
+    
+    A transform such as base64decode could turn a source name into "..",
+    which kept the number of separators the same so passed the existing
+    checks. Backends which join the path with their root, e.g. sftp and
+    webdav, then wrote the file outside of the destination.
+    
+    Replace a segment which renders as "." or ".." with its quoted full
+    width equivalent, so it is always a name whatever encoding the backend
+    uses. Failing the transform instead would make march and Copy disagree
+    about the name, so sync --delete-during could delete what it had copied.
+    
+    (cherry picked from commit 54e64ca45d4249a600b78a8e45fd003e4e7893a2)
+
+commit 4da8ccd67f00e7f727f945a9f3f2d5e6a02f3ffb
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 1 14:38:44 2026 +0000
+
+    http, webdav: fix custom headers being shown in redacted config and debug log
+    
+    The headers option is documented for setting Cookie and Authorization
+    headers but wasn't marked as sensitive, so its value was shown by rclone
+    config redacted and in the debug log when set from an environment
+    variable.
+    
+    The webdav backend also wrote the whole headers option to the debug log
+    when making a remote. Show XXX instead unless --dump auth is in use.
+    
+    Thanks to @Jostar2 for discovering this.
+    
+    (cherry picked from commit 2289976f30fa2aba1b388e17d1e2936c54f19e20)
+
+commit 9ccb351bc21ec1bbb2f6cc565016aadc01556276
+Author: gomitrah <bala.c@mitrahsoft.in>
+Date:   Mon Nov 23 15:31:18 2026 +0530
+
+    docs: document the missing fields returned by config/providers and options/info - fixes #10405
+    
+    (cherry picked from commit 13afa4832ed9182d8163a114eec63fd827eee679)
+
+commit df39b31317fea9653294f182155eb14bf5c0b9e9
+Author: Dani <112775035+Dani-Google@users.noreply.github.com>
+Date:   Thu Nov 26 15:09:18 2026 +0500
+
+    Fix ncdu deleting after Esc closes the confirm box
+    
+    (cherry picked from commit 311d5270607240dac5774f0a7dd727ca5c02f943)
+
+commit 4cf54aa43b018b4796220d9a3d420fc922f44d9d
+Author: luis <83970615+luised00@users.noreply.github.com>
+Date:   Fri Nov 13 19:47:33 2026 -0300
+
+    sync: fix move ignoring --name-transform on server-side directory move - fixes #10335
+    
+    When moving a directory within one remote into a destination that
+    doesn't exist yet, with no filters, MoveDir tried the backend's DirMove
+    first. That moves the whole tree in one call, so --name-transform was
+    silently ignored and every file kept its original name.
+    
+    MoveDir now skips the DirMove shortcut when a name transform is active,
+    the same way it already does when filters are active, and moves the
+    files one by one so each name is transformed.
+    
+    Before: `rclone move src dst --name-transform prefix=new-` with no dst
+    gave dst/a.txt and logged "Server side directory move succeeded".
+    After: it gives dst/new-a.txt. As with the existing per-file fallback,
+    empty source directories are left behind unless --delete-empty-src-dirs
+    is used.
+    
+    TestMove didn't catch this because it creates the destination first, so
+    DirMove returns ErrorDirExists and MoveDir always falls back to per-file
+    moves. TestMoveNoDst covers the case without a destination.
+    
+    (cherry picked from commit 8072633cea65712d15d41658b979c470ac22c853)
+
+commit 15104e3fa7a80c63c6cb11bed64268c16f82603b
+Author: Tejesh <188414140+tridev-tej@users.noreply.github.com>
+Date:   Fri Nov 13 21:02:16 2026 +0400
+
+    chunker: fix server-side copy onto a case variant deleting chunks - fixes #10342
+    
+    On a case insensitive base, a server-side copy onto a name which
+    differs only in case from an existing file (x.txt to B.txt when b.txt
+    exists) overwrites the old chunks in place, so the old and new chunks
+    are the same files under different names. The stale chunk cleanup
+    matched names exactly, so it treated every old chunk as stale and
+    removed it, leaving the destination as metadata with no data while the
+    copy reported success.
+    
+    Match old chunk names against the new ones case insensitively when the
+    base is case insensitive, as scanObject already does. Old chunks with
+    no counterpart are still removed.
+    
+    (cherry picked from commit 3b8098fce708c86ede1f70454b7499a624c841e7)
+
+commit cc0ada99955e3fa0a6767f641d95a5868057029a
+Author: Jean-Philippe Menil <jpmenil@gmail.com>
+Date:   Wed Nov 11 18:38:18 2026 +0100
+
+    internxt: fix overwriting files above --multi-thread-cutoff
+    
+    Multi-thread copy uploads through the chunk writer instead of Update, so
+    the file being overwritten is still there when the file entry is
+    created and Drive answers 409 "File already exists".
+    
+    On a 409, point the existing file at the uploaded data with
+    files.ReplaceFile from rclone-adapter v0.2.0, as the web app does when a
+    file is replaced, so it keeps its UUID. If there is no file of that name
+    the original error is returned.
+    
+    fixes #10273
+    
+    (cherry picked from commit 7d96c21199fa0933ba6e6071d646684db002c9d6)
+
+commit cbe169e0e9f7a60a41a6805d765b480b328c7e30
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Thu Nov 26 14:05:56 2026 +0000
+
+    googlephotos,googledrive: update client_id retirement text
+    
+    The new plan is to leave rclone's client_id alone but let it be
+    heavily rate limited.
+    
+    See #9580
+    
+    (cherry picked from commit cd9c861693c874ba446f0b6f6708f0a20ae636fa)
+
+commit 6c50377a935b2dafea83d261f879b0905f9d7130
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Thu Nov 26 12:09:40 2026 +0000
+
+    serve http: fix zip download putting the full path on subdirectories
+    
+    Directories inside a zip download were named with their full VFS path
+    appended to the path of their parent, so nested directories ended up
+    as e.g. top/top/sub/top/sub/deeper/file.txt.
+    
+    (cherry picked from commit 998c5d1018dbb4f855d9f41f40c6177cbc80cc74)
+
+commit d6636fe59221b9ceadaaf7adf9f979aaa47240fd
+Author: Enduriel <endur1el@protonmail.com>
+Date:   Tue Nov 24 12:40:25 2026 +0100
+
+    filen: fix corrupted files when a chunk upload is retried - fixes #10440
+    
+    When uploading a chunk failed with a retryable error, the retry
+    encrypted the already encrypted chunk again, because filen-sdk-go
+    encrypted the chunk in the caller's buffer. The server stored a chunk
+    that decrypted to the wrong data while the file hash, taken from the
+    plaintext, still matched, so the upload reported success.
+    
+    Update filen-sdk-go to v0.0.42, whose ChunkBuffer refuses to upload a
+    chunk that was already encrypted. Refill it from a copy of the
+    plaintext before each retry, so the retry uploads the data that was
+    hashed without reading the source again, and reuse the buffers across
+    chunks through a sync.Pool so uploads don't allocate per chunk.
+    
+    Add tests that retry chunk uploads, in order and out of order, and
+    check the uploaded data and the file hash.
+    
+    (cherry picked from commit 14541d3ff27505378b0a68d7761d7887c75b67b6)
+
+commit d9b19df009bfb47e4782d075d299760921fc02cf
+Author: fixfon <12512757+fixfon@users.noreply.github.com>
+Date:   Wed Nov 25 15:32:58 2026 +0300
+
+    lib/rest: fix ranged downloads when the server omits Content-Range
+    
+    Some WebDAV servers return HTTP 206 and Content-Length but no
+    Content-Range. CheckContentRange rejected those responses, which
+    broke rclone cat and restic on those servers after 1.76.0.
+    
+    A 206 response without Content-Range is not RFC 9110 compliant, so
+    rather than trying to validate it from Content-Length, log a debug
+    message and accept the response.
+    
+    (cherry picked from commit 5e2a70fee058ca16948d37d4dabd4aabb4549dd2)
+
+commit 1781ce63df34941166d81e55a1da6367ee9ca4e3
+Author: bardrop <msingh@dealmeridian.com>
+Date:   Wed Nov 25 17:58:54 2026 +0530
+
+    operations: fix --name-transform applying to backups - fixes #10339
+    
+    With --name-transform, files that sync, copy or move put in
+    --backup-dir (or rename with --suffix) were given the transform again,
+    so a replaced p-file.txt was backed up as p-p-file.txt and a deleted
+    other.txt as p-other.txt.
+    
+    MoveBackupDir starts from the destination object's name, which is
+    already final, so it now moves it with --name-transform turned off.
+    
+    (cherry picked from commit d90195580231222daeb39a30b53a89db33f4266a)
+
+commit eeea95b56ea3a59fa6c797694cf5b8237202cb8f
+Author: Deepak Jain <fusionfoto@gmail.com>
+Date:   Sat Nov 14 21:07:27 2026 -0500
+
+    swift: use the user's container when listing the account is forbidden
+    
+    Some Swift providers, eg Blomp, forbid listing the account and give
+    each user one container named after their login. Previously `rclone
+    lsd remote:` and `rclone about remote:` failed with "Operation
+    forbidden" on these providers unless the container was named.
+    
+    If listing the account returns 403, fall back to the container named
+    after the user so that it shows up as the only container in the root.
+    If there is no such container the original error is returned.
+    
+    (cherry picked from commit 554ddb5de24f0e396aa4aa8afc97f4a039206f66)
+
+commit 56d916918310296dcb45730d7fa74ee25c26c8b5
+Author: David Castro <117443013+Dcastroro@users.noreply.github.com>
+Date:   Wed Nov 25 13:07:57 2026 +0100
+
+    oracleobjectstorage: fix parallel downloads failing with Invalid Range errors
+    
+    Avoid shared metadata writes during range reads by using a local
+    object copy for GET response metadata during partial reads. Concurrent
+    downloads retain the full object size while preparing their Range
+    headers.
+    
+    Fixes #10293
+    Assisted-by: OpenAI Codex
+    
+    (cherry picked from commit 0bf30db4090b5bec373c5afa7e365934fdaadd41)
+
+commit 812ee659bccbd12f5663b606c076530d5f1fa9e8
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Mon Nov 23 15:18:32 2026 +0000
+
+    ftp: suggest --ftp-trust-pasv-ip when the data connection fails
+    
+    Since v1.76.0 the IP in the server's PASV reply is ignored for security
+    and the data connection is made to the control connection's host
+    instead. Servers which use a different host for data connections fail
+    with a plain connection error which doesn't say how to fix it.
+    
+    Update github.com/jlaffaye/ftp which now returns PasvIPIgnoredError in
+    this case and use it to suggest --ftp-trust-pasv-ip in the error.
+    
+    See #10287
+    
+    (cherry picked from commit 2e354c3ab89a3947da1009dfdad190d317212074)
+
+commit 06108483f1dca37e662ce243e2b302770af9038b
+Author: Daniel Brunthaler <168935741+Ollornog@users.noreply.github.com>
+Date:   Mon Nov 9 00:20:36 2026 +0100
+
+    docs: explain shared folders in the seafile docs - fixes #7992
+    
+    A folder that another user shares shows up as a library of its own,
+    named after the folder, so it has to be used as `remote:folder`, not
+    as `remote:library/folder`. Checked against a Seafile 13.0 server with
+    a second user: listing, upload and mkdir in a shared folder, root and
+    library mode, and a read-only share failing uploads with "permission
+    denied".
+    
+    Also update the supported versions, which stopped at 9.x, and the
+    integration tests line: the `latest` docker image tag stops at 11.x.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    (cherry picked from commit 635a8a4044ab4ccf0e58e6441527b7ab14337deb)
+
+commit 225a6d6ef4765477a7021fa211d31bf7bd1fce29
+Author: Benjamin B <berard.benjamin1@free.fr>
+Date:   Sun Nov 8 21:40:55 2026 +0100
+
+    s3: fix bucket creation and remove dead endpoint for Leviia
+    
+    (cherry picked from commit b1d57b4a6a854f1a6ba9bab3e090c390eba831b7)
+
+commit 868829ad820d6ff9424d7933702a533aae115d99
+Author: Benjamin B <berard.benjamin1@free.fr>
+Date:   Sun Nov 8 20:48:25 2026 +0100
+
+    s3: add Lyon and Marseille endpoints for Leviia
+    
+    (cherry picked from commit 3d3f9b106353367ebf985ca16a972eb6a402f030)
+
+commit e72d2b77cc83970e3af75d54048815dd4169b779
+Author: Mitrahsoft <bala.c@mitrahsoft.in>
+Date:   Wed Nov 25 17:20:46 2026 +0530
+
+    vfs: fix data race on Dir.modTime when re-reading a parent's entries - fixes #10248
+    
+    (cherry picked from commit 6fc798fb212dd021d225589d6c82ddf081cf12d1)
+
+commit 796b02d692af205b7a8d6ae84d3954e362fcfa8e
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Mon Nov 23 12:35:44 2026 -0500
+
+    ftp: add trust_pasv_ip option to trust the PASV reply IP - fixes #10287
+    
+    Since the jlaffaye/ftp v0.2.3 bump in v1.76.0, the IP in the PASV reply
+    is ignored unless trust is opted into, which breaks servers whose PASV
+    reply legitimately points at a different data host. Add an opt-in
+    trust_pasv_ip option (default off) that passes DialWithTrustPasvIP to
+    the library.
+    
+    (cherry picked from commit c0cef5e872f937727c89bfab71d6be11480f4d40)
+
+commit 0427fe93b6b08a5b1b689dbe4ec991e7e5833cbd
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Nov 17 12:34:20 2026 +0000
+
+    lib/http: warn when --user is set with an empty --pass
+    
+    If --user (or --rc-user etc.) is set without --pass then the basic
+    auth middleware is installed with an empty password, so anyone who
+    knows the user name can log in with an empty password. For the rc
+    this also counts as "authenticated" and unlocks the methods which
+    need authentication.
+    
+    This now logs a NOTICE level warning at startup so the operator can
+    see what they have configured. Behaviour is otherwise unchanged as an
+    empty password may be intentional.
+    
+    Reported by @ctxloop
+    
+    (cherry picked from commit ee3c3e894f9ccb331acf5288140cf100a9eb9a06)
+
+commit b8dcdf735e642c68d443a73606a2862528cbf582
+Author: Dani <112775035+Dani-Google@users.noreply.github.com>
+Date:   Mon Nov 23 11:12:43 2026 +0500
+
+    docs: fix typos in docs
+    
+    (cherry picked from commit 10fcd4e6976315e956ab7cc28ffc8320f9130088)
+
+commit 1d74702860b30b9431162ac67e60abd5a425ba88
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Nov 20 21:04:57 2026 +0200
+
+    docs: fix typos and grammar mistakes in help text
+    
+    (cherry picked from commit 5ad00fc4bdad176ede70479cab420bca98f7ce27)
+
+commit 9bd1932981f04664d1f5d62ba2163df06ca536e3
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Nov 20 21:04:57 2026 +0200
+
+    docs: fix typos and grammar mistakes
+    
+    (cherry picked from commit 9a56a1355589a293d1c7641c17021b4c344410d1)
+
+commit 76007fa5a3862c24d25311a01e3a248b5cb376df
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Nov 20 20:52:23 2026 +0200
+
+    check: fix typo in cryptcheck reference
+    
+    (cherry picked from commit 216f06b925f5338431c3f16e28fcbc2b36f704ff)
+
+commit c2501f77a2589a843632a38fe20135d2335e74fb
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Nov 20 20:31:34 2026 +0200
+
+    docs: fix inconsistent font sizes in code blocks on mobile
+    
+    (cherry picked from commit 5daa3e9504659db18c58e90bf16f53a4857e3863)
+
+commit ca87c46c8111518716fd019db7991865f0fa1a10
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Nov 20 20:35:58 2026 +0200
+
+    docs: fix some code blocks showing muted text
+    
+    (cherry picked from commit e60d2f97ade734a1d111423a95ec77dd73a51811)
+
+commit 031fca2f16e33cedd5c7fb615f7394ec913a7b8b
+Author: Daniel Brunthaler <168935741+Ollornog@users.noreply.github.com>
+Date:   Sun Nov 8 14:32:15 2026 +0100
+
+    vfs/vfstest: skip entries which vanish between readdir and stat
+    
+    Before this change TestMount for cmount on Linux failed from time to
+    time with
+    
+        lstat /tmp/rclonefs-mount.../.fuse_hidden0000002200000001: no such file or directory
+    
+    libfuse renames a file which is removed while still open to
+    .fuse_hidden* and removes it once the last handle is released. If the
+    test suite lists the directory in between, os.ReadDir returns the entry
+    but entry.Info() fails with ENOENT. readLocalEx then aborts the test
+    with require.NoError instead of letting the retry loop in checkDir run,
+    and the file the aborted test created is left behind, so the following
+    tests fail as well.
+    
+    ioutil.ReadDir skipped such entries, but this was lost when it was
+    replaced by os.ReadDir and entry.Info() in 5d6b8141e. realOs.ReadDir now
+    skips entries which no longer exist again.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    (cherry picked from commit aa8ceb2940449ccc273ab087e662b7135bc7fa4c)
+
+commit 410518c3a9f160169379da5a501ac8fc88b23697
+Author: preservedpie <64847586+preservedpie@users.noreply.github.com>
+Date:   Wed Nov 4 01:25:46 2026 +0000
+
+    docs: drive: update config walkthrough to match current prompts - fixes #7132
+    
+    The example `rclone config` session in the Google Drive docs was
+    written for an older version and no longer matched what rclone prints.
+    In particular it left out the "Edit advanced config?" question, which
+    comes straight after service_account_file, so users following along
+    could answer "y" to it by accident thinking it was the web browser
+    question.
+    
+    The session now shows the current prompts: the "Option <name>."
+    headers, the "Enter a value" hints, `\ (drive)` choice values, the
+    "Edit advanced config?" question, and the "Yes (default)" markers.
+    It also lists the options actually saved, including team_drive.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    (cherry picked from commit 02bbeea9923b9027fa30e6d2e5180e3ffa8798fe)
+
+commit 911e4631e1b30b9313f081e9f0d3e0943359a4e2
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 20 12:06:43 2026 +0000
+
+    sugarsync: fix rclone config redacted showing the setup username
+    
+    The username stored in the config file during setup had no config
+    option, so wasn't marked sensitive and was shown in clear by rclone
+    config redacted.
+    
+    (cherry picked from commit ef9fa40182b93520b378076f18b6fbdb3eee8dd4)
+
+commit 720423f33033df3d5e6c442b8d0e4f519f40f49d
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 20 12:06:43 2026 +0000
+
+    internxt: fix rclone config redacted showing the 2FA code
+    
+    The 2FA code and bucket ID stored in the config file had no config
+    options, so weren't marked sensitive and were shown in clear by rclone
+    config redacted.
+    
+    (cherry picked from commit dd30f78d4315b6bf313d3bb4b0f589aa8cf5a801)
+
+commit 0cccbcf15695541521e72938951fc2e7bfbc5536
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 20 12:06:43 2026 +0000
+
+    jottacloud: fix rclone config redacted showing setup password and username
+    
+    The username, legacy setup password and verification code stored in
+    the config file had no config options so weren't marked sensitive and
+    were shown in clear by rclone config redacted.
+    
+    This adds config options for all the values jottacloud stores in the
+    config file. The device and mountpoint can now be set with
+    --jottacloud-device and --jottacloud-mountpoint.
+    
+    (cherry picked from commit 0d4fb17328f5eac3c4a1642c834e372c0e1c2f4f)
+
+commit c10d92ddccf7b6c531aeb7370b425ac2130d73c2
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 20 12:06:43 2026 +0000
+
+    iclouddrive: fix rclone config redacted showing the in-progress auth session
+    
+    The 2FA auth session stored in the config file during setup had no
+    config option, so it wasn't marked sensitive and was left in clear
+    in the output of rclone config redacted if setup was abandoned.
+    
+    (cherry picked from commit 049cf6d47d423b317ef0f1d9689fd64ece2c5b43)
+
+commit b09e20ae06e166d025428a2bc99dbcd5c978b0a3
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Oct 2 20:22:23 2026 +0300
+
+    fs: fix secrets appearing in the debug log
+    
+    redact these values in the debug log:
+    
+    - password and sensitive flags set from environment variables, also
+      in the error for an invalid value
+    - the client secret from jottacloud config
+    - the token after a bad token response from shade
+    - the login_token used to open the rc web gui
+    
+    (cherry picked from commit a16cfc97baff6caa7d2b84bb593047c5c7b5cf25)
+
+commit 4e6c57cae681a878af820c3a3dc97643d4941a56
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Oct 2 20:13:58 2026 +0300
+
+    serve: fix passwords and keys shown in clear by rclone config redacted and debug logs
+    
+    mark these options as sensitive so they are redacted:
+    
+    - pass for serve ftp and serve sftp
+    - auth_key for serve s3
+    - pass for serve http, serve webdav, serve restic, serve s3 and the rc
+    
+    (cherry picked from commit 8eb770e707b343a6f892a69c97e5c3bbc06ab005)
+
+commit 21b66a63514bd645c0eef15871c9972834dba632
+Author: FTCHD <144691102+FTCHD@users.noreply.github.com>
+Date:   Fri Oct 2 20:05:29 2026 +0300
+
+    config: fix tokens and api keys shown in clear by rclone config redacted
+    
+    mark these backend options as sensitive so they are redacted:
+    
+    - internxt: token
+    - linkbox: web_token
+    - oracleobjectstorage: sse_customer_key, sse_customer_key_sha256 and sse_kms_key_id
+    - pikpak: captcha_token and token
+    - s3: ibm_api_key
+    - shade: token
+    
+    (cherry picked from commit 3188ae57b8efc680588baf77f227bca787c48ace)
+
+commit 62c40a6594a55b662653bf4275a39331235fef06
+Author: Yihang "Corvo" Liu <2654791554@qq.com>
+Date:   Sat Nov 21 13:31:41 2026 +0800
+
+    pikpak: fix a mount hanging after the captcha token expires
+    
+    pikpak needs a captcha token for every API call. The backend fetches one,
+    caches it, and refreshes it when it expires; the token source did those
+    refreshes with the context it was constructed with, stored in a field.
+    
+    That context does not live as long as the token source does.
+    Re-authorization rebuilds the token source with the context of one API
+    call, so when that call finished every later refresh failed with "context
+    canceled", and nothing would ever replace the stored context again. The
+    cached token hid this until it expired, so a mount worked for a while and
+    then failed every request until it was restarted.
+    
+    The failed fetch was also wrapped in fserrors.FatalError, which turns a
+    transient error into an unrecoverable one: sync cancelled the whole run
+    with "Cancelling sync due to fatal error" and exited with the fatal code.
+    
+    Pass the context of the request that needs the token instead, and return a
+    failed fetch as an ordinary error so that only the operation that needed
+    the token fails. The next request fetches a token with a live context.
+    
+    (cherry picked from commit bc57967ea437d71a9ac27252f5358098a133f17a)
+
+commit a866a4114f7ab1bdc693b3ac0373804af891356c
+Author: Soujas Kudchadkar <121026960+soujasK@users.noreply.github.com>
+Date:   Fri Nov 20 17:10:01 2026 +0530
+
+    serve s3: return errors reading the remote instead of NoSuchBucket/NoSuchKey
+    
+    The backend turned every error from statting a bucket or key into
+    NoSuchBucket or NoSuchKey, so a failure to list the remote, for
+    example a network error or a timeout, was reported to the client as a
+    missing bucket or object. Clients treat that as final and don't retry
+    it, and BucketExists reported such a bucket as not existing.
+    
+    Only return NoSuchBucket and NoSuchKey when the VFS says the path
+    doesn't exist, and return other errors, which gofakes3 sends as 500
+    InternalError.
+    
+    Co-authored-by: Nick Craig-Wood <nick@craig-wood.com>
+    (cherry picked from commit b339a0512b2687e5e0091b953efc3a88f8de70cb)
+
+commit f1b4ae80e9fad9da36e5145059bf4a87eb611489
+Author: Enduriel <endur1el@protonmail.com>
+Date:   Fri Nov 13 10:57:08 2026 +0100
+
+    filen: mark backend as case insensitive - fixes #10323
+    
+    Filen treats names which differ only in case as the same name, but the
+    backend didn't set the CaseInsensitive feature. Syncing "Photos/a.txt"
+    onto an existing "photos/a.txt" uploaded it as a new file, which
+    replaced the existing one on Filen, and then failed to delete the old
+    name with "file_is_versioned" on every run.
+    
+    Set CaseInsensitive and treat parent paths which differ only in case
+    as the same directory when moving. Allow DirMove when the destination
+    found is the source directory itself, which is a case-only rename.
+    
+    (cherry picked from commit d8eddff1f94bdad28d9dc94fb8b18d8c18560599)
+
+commit d2c8ca28a7419db24c590f9d978c805d2539e0b5
+Author: Enduriel <endur1el@protonmail.com>
+Date:   Fri Nov 13 11:33:04 2026 +0100
+
+    filen: update filen-sdk-go to v0.0.41
+    
+    (cherry picked from commit 65258f9036933d302f9129611bf28819f01cdaba)
+
+commit bb1b3abb331951788590663663d7839046dbde1a
+Author: 小卡塔克 <39011904+Goldloli@users.noreply.github.com>
+Date:   Fri Nov 20 01:08:18 2026 +0800
+
+    lib/transform: fix --name-transform failure on a top-level file - fixes #10334
+    
+    When a name transform failed for a file at the top level of the transfer,
+    Path returned an empty name: the only fallback checked the number of path
+    segments, which is unchanged for a top-level file. The file then failed to
+    copy on local, or landed on the destination root path itself on bucket
+    remotes. Path now keeps the original name as soon as a transform fails,
+    and the baseOnly branch returns the real segment error instead of the
+    misleading empty-segment one.
+    
+    (cherry picked from commit 8c9ed04aa6e3f31ed4b9844ca520d244481688a7)
+
+commit 5ce4578dd874e26c0992d3c64a7e44f1721cbf07
+Author: Mohammed Numaan <138296610+mohammednumaan@users.noreply.github.com>
+Date:   Mon Oct 19 11:31:43 2026 +0530
+
+    config: fix data race when concurrent calls first load the config - fixes #10119
+    
+    (cherry picked from commit 4d0869df6e3f214c2d798d99a8203a1c84a15e3f)
+
+commit d07924e22ba4e629ad908293a2109f83240f6806
+Author: Mradul Singh <msingh@dealmeridian.com>
+Date:   Fri Nov 13 17:23:32 2026 +0530
+
+    operations: fix --name-transform applied twice on update - fixes #10332
+    
+    When copy, sync or move found an existing destination file, Copy and
+    move replaced the transformed source name with a transform of the
+    destination's name. That name is already transformed (it is how the
+    file was matched), so updates went to a doubly transformed name, e.g.
+    prefix-prefix-file.txt instead of prefix-file.txt.
+    
+    Keep the transformed source name when --name-transform is in use and
+    only fall back to the destination's name when it isn't, which keeps
+    the existing case of a file on case-insensitive remotes as before.
+    TransformFile and convmv are unaffected as their dst is the source
+    file itself.
+    
+    (cherry picked from commit a6779f3d79e0dfb71d08149f0ba35ba5568daab6)
+
+commit 41f9f0c1fe9c4bd35baed7d658b58d11bde69dbb
+Author: Roshan Ramani <roshanramani.dev@gmail.com>
+Date:   Fri Nov 13 12:49:53 2026 +0530
+
+    docs: fix config keys in the hasher and docker examples
+    
+    The hasher example used hashsums, and the docker plugin example used
+    drive_id. Neither is an option, so both lines were silently ignored.
+    They are hashes and team_drive.
+    
+    (cherry picked from commit 66196f7f2285c2e13c10bb226fc7d5f2d95b64db)
+
+commit 69cb1200244e92de82373e48c905910767d7c933
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Fri Nov 13 01:48:23 2026 -0500
+
+    accounting: fix data race in StatsInfo.RemoteStats - fixes #10329
+    
+    RemoteStats read s.errors and s.lastError after releasing s.mu,
+    while Error writes both fields under the write lock, so polling
+    stats concurrently with a failing transfer raced. Move the
+    lastError read inside the existing read-lock section and guard
+    against a nil lastError, which Errors() can leave behind when it
+    bumps the error count on its own. Adds a regression test that
+    runs concurrent Error and RemoteStats calls under the race
+    detector.
+    
+    (cherry picked from commit 9fa8061fec296855e058aa84db24bd021e386322)
+
+commit ef33b1f3b5af4c9d509e9dcee1f5d0d2465e87bc
+Author: ninglinLiu <ninglinliu@users.noreply.github.com>
+Date:   Thu Nov 12 08:36:55 2026 +0800
+
+    vfs: fix typo in Open comment
+    
+    (cherry picked from commit a91c06503df26f7d8ae7fb9269791fcd1b7dae82)
+
+commit 244531083aec5fe8fe3ab0764f6124220f7b657f
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Wed Nov 18 06:14:41 2026 -0500
+
+    bisync: treat an empty lock file as expired when --max-lock is set - fixes #10272
+    
+    An empty lock file decodes with io.EOF and no recorded error,
+    leaving TimeExpires zero, so lockFileIsExpired skipped the
+    expiry check and --max-lock was never consulted. Treat a zero
+    expiry like a decode failure so the existing --max-lock branch
+    handles it.
+    
+    (cherry picked from commit 288ace1d0a958e445aaa0483301e1334447710b1)
+
+commit 097b6aa21f4ffd2047ab3db956e1ae1244470569
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Wed Nov 18 06:10:21 2026 -0500
+
+    vfs: fix free space underflow when used exceeds --vfs-disk-space-total-size - fixes #10265
+    
+    (cherry picked from commit f627902517be7422a5e9c4a01c72680156e1b592)
+
+commit 397001e92514e2cb05963c55e6fad6d1aac1ffda
+Author: gomitrah <bala.c@mitrahsoft.in>
+Date:   Thu Nov 5 20:20:29 2026 +0530
+
+    docs: drive: explain drive.file and drive.appfolder are tied to the client_id - fixes #6871
+    
+    (cherry picked from commit cf7904cb51015650533b7e620c75f9f3e920e462)
+
+commit 4d3609ce668e67e6530b288941599cf724dc1fa9
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Sun Nov 15 17:21:20 2026 +0000
+
+    fs: fix wrapping backends doing an extra transaction per file on s3, swift and ftp
+    
+    Features.Mask combined SlowModTime with AND, but it is a restriction.
+    Wrapping backends such as crypt start with it false, so crypt over s3,
+    swift, qingstor, oracleobjectstorage or ftp lost it and read the
+    modtime when a fast fingerprint was wanted. This cost an extra
+    transaction per file when downloading through crypt to local, and with
+    --vfs-fast-fingerprint. Combine it with OR so the restriction
+    propagates through Mask.
+    
+    Note that this changes the fast fingerprint for these wrapped remotes,
+    so a VFS cache using --vfs-fast-fingerprint will treat its cached
+    files as changed once after upgrading.
+    
+    (cherry picked from commit eccd97d75a605e5f2ab7d634abd256ef0c81af5f)
+
+commit 3eae699e267c79a1c8a7d2fb06770dc598fbd03a
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Sun Nov 15 17:17:12 2026 +0000
+
+    archive: fix slow multi-thread downloads from zip files
+    
+    Reading a range from a zip entry decompresses it from the start and
+    discards the data before the offset, so each chunk of a multi-thread
+    download re-read the entry. Disable multi-thread downloads for zip
+    files.
+    
+    (cherry picked from commit dd0a994ea4e342d021b130c56b846760f721106d)
+
+commit ce20aae469a1495e7534e805e0e2f729d5089743
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Sun Nov 15 17:16:27 2026 +0000
+
+    seafile: fix slow multi-thread downloads from encrypted libraries
+    
+    Seafile ignores Range requests on encrypted libraries, so each chunk
+    of a multi-thread download fetched the file from the start and threw
+    away the data before its offset. Disable multi-thread downloads for
+    encrypted libraries.
+    
+    (cherry picked from commit 588da96492d9acc169c28ea6bde10bccfd36ad66)
+
+commit f0be487309504238aaa5b3ff969b418951031dff
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Sun Nov 15 17:14:10 2026 +0000
+
+    fs: fix wrapping backends allowing multi-thread downloads the backend forbids
+    
+    Features.Mask combined NoMultiThreading with AND like the positive
+    feature flags, but it is a restriction. Wrapping backends such as
+    crypt, chunker, compress, hasher, union and combine start with it
+    false, so they dropped it and crypt over pikpak or protondrive used
+    multi-thread downloads. Combine it with OR so the restriction
+    propagates through Mask.
+    
+    (cherry picked from commit c5e537e3aa8c4b023692809a92ebb28017064ded)
+
+commit d50d73c283e6d8053886f03e55291fd1721fbd86
+Author: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>
+Date:   Tue Nov 17 16:45:47 2026 +0000
+
+    build: fix security advisory by upgrading go.opentelemetry.io/otel/trace to 1.47.0
+    
+    Bumps [go.opentelemetry.io/otel/trace](https://github.com/open-telemetry/opentelemetry-go) from 1.45.0 to 1.47.0.
+    - [Release notes](https://github.com/open-telemetry/opentelemetry-go/releases)
+    - [Changelog](https://github.com/open-telemetry/opentelemetry-go/blob/main/CHANGELOG.md)
+    - [Commits](https://github.com/open-telemetry/opentelemetry-go/compare/v1.45.0...v1.47.0)
+    
+    Signed-off-by: dependabot[bot] <support@github.com>
+    Co-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>
+    (cherry picked from commit 597e3f31bd2de0fd144242a94f68226d917a2f25)
+
+commit b6963eeea79e61606c6731ffb8ea255cb64cd69d
+Author: Kim <kim@jotta.no>
+Date:   Tue Nov 17 10:24:14 2026 +0100
+
+    jottacloud: replace content host for opin/io/downloadPublic urls
+    
+    change loging of web-share-link to new webapp host
+    
+    (cherry picked from commit 44d913c0c8c383b776426a1bf70f3c9f0b32b7fa)
+
+commit eaed074bbf8bcef24301ebc722d3dbed8b3452b5
+Author: Lajpat Bishnoi <5182331+Lajpat29@users.noreply.github.com>
+Date:   Mon Nov 16 04:01:25 2026 +0000
+
+    filelu: fix multi-thread downloads re-downloading the whole file
+    
+    Open turned the range and seek options into an offset and count, but it
+    never sent a Range header. It downloaded the file from the start and
+    threw away everything before the offset. Multi-thread copies open each
+    chunk separately, so a 5 GiB file in 80 chunks pulled about 200 GB from
+    the server and took over 30 minutes instead of under one. rclone mount
+    and resumed transfers were affected the same way.
+    
+    Download through lib/rest, which turns the range and seek options into
+    a Range header. The FileLu file servers answer Range requests with 206
+    Partial Content.
+    
+    Fixes #10305
+    
+    (cherry picked from commit ae1ca5c2c0405e878bed7d3759dbb2b7bc928ac6)
+
+commit 95a88d4467c15a1d3ef43d1bb0b1aa04faa9aa29
+Author: Junker der Provinz <133605895+junkerderprovinz@users.noreply.github.com>
+Date:   Thu Oct 22 11:48:55 2026 +0200
+
+    swift: fix deleting large objects on servers without bulk delete - fixes #6549
+    
+    Swift clusters without the bulk middleware in the proxy pipeline answer
+    bulk delete requests with 403 Forbidden. Rclone then failed to delete
+    large objects with "Operation forbidden", and when a segmented upload
+    failed its segments were left behind, silently using up space.
+    
+    When BulkDelete returns swift.Forbidden, rclone falls back to deleting
+    each segment with ObjectDelete. A segment that is already gone counts
+    as deleted, as it does in a bulk delete. Any other error is returned
+    as before. Both removing a large object and cleaning up after a failed
+    upload go through the same helper.
+    
+    Co-authored-by: Walter Doekes <1225014+wdoekes@users.noreply.github.com>
+    (cherry picked from commit 644dd73528d333035213071cbc72c7d7adf7bb69)
+
+commit e722edb3872df2c3abe21965f0fb4af7db4e1753
+Author: Roshan Ramani <roshanramani.dev@gmail.com>
+Date:   Wed Nov 11 13:01:29 2026 +0530
+
+    docs: fix flag names that do not exist
+    
+    Seven flag references in the docs named flags rclone does not have:
+    --max--connections, --tps-burst, --buffer, --s3-concurrency,
+    --sufix, --cache-mode and Storj's --chunk-size. Each now names the
+    real flag.
+    
+    (cherry picked from commit 060195ce5461f9ffbea9d00897d51f1b96ab51a7)
+
+commit adec3a3a068dab7aaf7da913be41b120a78be96e
+Author: highcloudwind <pengwenguohuaibi@outlook.com>
+Date:   Wed Nov 11 11:19:23 2026 +0800
+
+    readers: correct adapter and pattern documentation
+    
+    Signed-off-by: highcloudwind <pengwenguohuaibi@outlook.com>
+    (cherry picked from commit 9622aff8f70e4b4160a1ae65fd219834794b9454)
+
+commit 067a4bf5a85884f1c376ef44e92bbde1cf172907
+Author: armadavalor <we@westudio.com.tr>
+Date:   Wed Nov 4 02:23:47 2026 +0300
+
+    docs: fix Windows password command example - fixes #9011
+    
+    The password command was missing the powershell executable and used
+    double quotes inside the command, which rclone's space separated list
+    parser rejects. Store the credential under the user profile so it is
+    found from any working directory, and load System.Web so the password
+    generation step works in a fresh Windows PowerShell session.
+    
+    (cherry picked from commit f42d8291c2b8760491d4afb5c2abd4ec97140f9f)
+
+commit 28b9ed2598c2e30c14046ff2590ab8c92b4df196
+Author: Huang-404-Q <129407632+Huang-404-Q@users.noreply.github.com>
+Date:   Thu Nov 12 00:08:40 2026 +0800
+
+    operations: fix dropping objects without an ID in dedupe
+    
+    Before this change, dedupeDeleteIdentical dropped every object which
+    didn't implement fs.IDer or whose ID was empty. This emptied the list
+    of duplicates, so Deduplicate logged "All duplicates removed" and did
+    nothing on duplicate-capable backends without object IDs (e.g. ulozto,
+    or crypt and chunker wrapping such a backend).
+    
+    (cherry picked from commit 4cf147ab08752220338933e0d049f5ccd6c2249f)
+
+commit 24da8017bbd6a593530dda644387f8fe14aa06f0
+Author: Asuka <Kayano04@outlook.jp>
+Date:   Thu Nov 12 01:04:29 2026 +0900
+
+    compress: fix default level hanging zstd and disabling gzip compression
+    
+    The zstd support removed the default from the --compress-level option
+    and made it required. When no level was configured the option was left
+    at its zero value, which meant no compression for gzip and an invalid
+    encoder level for zstd.
+    
+    Restore the -1 default which selects the default level for the chosen
+    mode, and translate it to zstd's default level of 2. Also implement the
+    documented zstd level 0 by storing files uncompressed, and validate
+    levels when creating the Fs so bad values fail immediately instead of
+    hanging.
+    
+    The compression goroutines now close the pipe with the encoder error and
+    the results channels are buffered, so an encoder or upload error can no
+    longer leave the transfer blocked forever waiting for EOF.
+    
+    Fixes #10227
+    
+    Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
+    (cherry picked from commit d55dd62ffd6b506ffdaa5a08637bf86ebed4aac5)
+
+commit a3ffa7425ab8db905b24ebd18b9db6191cc2023b
+Author: kevin9327 <5299031+kevin9327@users.noreply.github.com>
+Date:   Sat Oct 31 22:07:43 2026 +0900
+
+    lib/version: only match a version string at the end of the base name
+    
+    version.Match searched the whole path for a version-like string, while
+    Add only puts one at the end of the base name and Remove only looks
+    there. So a current file such as notes-v2024-01-02-030405-678-final.txt
+    or anything under a directory named like dir-v2024-01-02-030405-678/
+    was treated as an old version.
+    
+    In the s3 backend this made rclone cleanup on a versioned bucket delete
+    the current version of such files, and with --s3-versions NewObject
+    looked them up in the version listing.
+    
+    Match now checks the base name returned by splitExt, the same place
+    Add and Remove use.
+    
+    (cherry picked from commit e49f3350ab0b9e6aba5d2727a0965eabb1a2e7ad)
+
+commit 47b2177c192e9cbc39862a6e2ecc3612569a3778
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Wed Nov 11 09:25:21 2026 +0000
+
+    build: fix multiple CVEs by upgrading to go1.27.4
+    
+    - CVE-2026-97054: net/http: HTTP/1 server crash due to MaxBytesReader header race
+    - CVE-2026-97033: cmd/go: unexpected code execution via --sysroot, -target, -isysroot, -Wl,-syslibroot, and -x cgo flags
+    - CVE-2026-97034: cmd/go: arbitrary command execution via GCC spec files in cgo linker search directories
+    - CVE-2026-97035: cmd/go: unexpected code execution and arbitrary file write via Clang -gen-* and GCC -gnat* flags in cgo
+    - CVE-2026-97036: cmd/go: arbitrary code execution during build on darwin via "-l to_library" in cgo
+    - CVE-2026-97037: cmd/go: linker script injection via split -Wl, flags and Darwin or symbol linker flags in cgo
+    - CVE-2026-97038: cmd/go: arbitrary code execution via crafted .syso files and cgo linker input files
+    - CVE-2026-97039: cmd/go: flag sanitization bypass via "#cgo pkg-config:" directives
+    - CVE-2026-97040: cmd/go, cmd/link: cgo directive injection via .syso files disguised as Go object files
+    - CVE-2026-97041: cmd/compile, cmd/link: host linker flag injection via //go:cgo_* directives
+    - CVE-2026-97042: cmd/cgo, cmd/compile, cmd/link: linker flag injection via cgo_import_dynamic and PE DLL names
+    - CVE-2026-97043: cmd/go, cmd/compile: unexpected code execution via escaped quotes in //go:cgo_ldflag
+    
+    This also updates the go1.26 test job to go1.26.11 which contains the
+    same fixes.
+    
+    (cherry picked from commit 2a4eec17a8b8e3fc03eec551bab8c41568982c3b)
+
+commit 79d647a9f82a6accbdacb6ee9261570dbbb07f21
+Author: Daniel Brunthaler <168935741+Ollornog@users.noreply.github.com>
+Date:   Fri Oct 30 21:29:30 2026 +0100
+
+    seafile: reduce the pacer minimum sleep from 100ms to 10ms to speed up small file uploads
+    
+    The seafile backend shares one pacer per server URL, and the pacer
+    enforces minSleep between the start of any two requests. Uploading a
+    file takes two requests (get the single use upload link, then POST the
+    file), so with a 100ms minSleep the backend could start at most about 5
+    files per second whatever --transfers was set to.
+    
+    Measured against a Seafile 13 server, uploading 40 files of 150k with
+    --transfers 4 took 8.4s before and 1.2 to 2.1s after. Large files are
+    not affected. Going below 10ms gave no further gain as the server then
+    becomes the limit, so use the same 10ms that most other backends use.
+    
+    Errors still back the pacer off up to maxSleep as before.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+    (cherry picked from commit 450535fcdf98e573d87eb2233aa5f3c53472b0f3)
+
+commit e1f06957913fe6f86b444063404c87368f3ad81e
+Author: berce <75228263+bercedev@users.noreply.github.com>
+Date:   Thu Oct 29 19:37:10 2026 +0300
+
+    config: keep a token passed to config create/update
+    
+    A token passed to config update was stored and then the oauth post
+    config asked config_refresh_token about it, which interactively
+    started the browser flow to replace it. Answer config_refresh_token
+    with false when a token is passed and the caller didn't answer it.
+    
+    Fixes #10208
+    
+    (cherry picked from commit cdad8ce1f35345487d897f2f82339e8608fb7a65)
+
+commit e27331a798744b8f4ec408c2d3255fa820b392e1
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Mon Nov 2 15:03:54 2026 -0500
+
+    fs: allow SizeSuffix MaxInt64 itself to round-trip
+    
+    (cherry picked from commit 41893f019f783241f3e28ab7128a9190cdd0fb6d)
+
+commit 43337672ffd18d8bcc9ea35928a3887f91e24a23
+Author: Navid Khan (Ali) <60997541+Sun-Wukhan@users.noreply.github.com>
+Date:   Wed Oct 28 20:29:00 2026 -0400
+
+    fs: make SizeSuffix serialisation round-trip exactly - fixes #10205
+    
+    (cherry picked from commit 95487b2ff953b28a98bdc9d387021a342c210279)
+
+commit 5442ee732e444fb5be7dae2ba2f080c446af0a01
+Author: Soujas K <kudchadkarsoujas@gmail.com>
+Date:   Tue Oct 27 15:41:45 2026 +0000
+
+    imagekit: fix downloads returning HTTP error pages as file data
+    
+    Open never checked the HTTP status of the download, so when the URL
+    endpoint answered with an error such as 404 or 502 the error page was
+    returned as the contents of the file.
+    
+    Return an error for anything but 200 and 206. Also build the request
+    with the context and send it with the rclone HTTP client, so that
+    cancellation, timeouts, proxies and the other HTTP options apply.
+    
+    (cherry picked from commit 86fe420a86c8238e2b9c023a4196146e9d53f103)
+
+commit 8e912883325847dffacbbbaff673f591e9c3557d
+Author: berce <75228263+bercedev@users.noreply.github.com>
+Date:   Fri Oct 23 19:54:21 2026 +0300
+
+    drive: say that copyid and moveid paths without a remote are local - fixes #10095
+    
+    (cherry picked from commit 9fe38b74cb463073ca889eb3ef579ba4d2367624)
+
+commit 48b0d874dae1c8aeb04ae0d25c161ed9695a1f9f
+Author: Greelan <53196309+Greelan@users.noreply.github.com>
+Date:   Mon Nov 9 21:03:24 2026 +1100
+
+    s3: fix US3 provider being run as Other
+    
+    The US3 provider was added as provider/us3.yaml, but providers are
+    loaded by name from provider/<name>.yaml, so "US3" was never found.
+    The config wizard and `rclone config providers` offered US3, yet a
+    remote set to it logged
+    
+        s3 provider "US3" not known - please set correctly
+    
+    and ran with the Other quirks: path style addressing instead of
+    virtual hosted, and listings without URL encoding.
+    
+    Rename the file to match its name, and test that every listed
+    provider loads by its name.
+    
+    (cherry picked from commit d6d2026dd0be465c57d7fa9ea8b923228c0de043)
+
+commit 7f50d12ba3fd90b5c52dec684b5b18b795ed3f01
+Author: Enduriel <endur1el@protonmail.com>
+Date:   Mon Nov 9 09:27:01 2026 +0100
+
+    filen: update filen-sdk-go to v0.0.40 - fixes #10282
+    
+    Files uploaded through the multi-thread path were finalized with
+    CompleteFileUpload only, which did not add the new file to the parent
+    folder's shares and public links, so large files never showed up in
+    public links. filen-sdk-go v0.0.40 moves that step into
+    CompleteFileUpload, so no backend changes are needed.
+    
+    (cherry picked from commit 448d7361c8ac4d24bda9530db599af0b10df007f)
+
+commit 8d264fdf5722d81419c4ad321c2f87f21826a2fb
+Author: David Castro <117443013+Dcastroro@users.noreply.github.com>
+Date:   Tue Nov 10 13:07:08 2026 +0100
+
+    internetarchive: fix missing metadata options during server-side copy
+    
+    Apply metadata overrides and the metadata mapper before queuing a
+    server-side copy. Preserve the new update tracker and read-only file
+    attributes, and return metadata errors before sending a PUT.
+    
+    Fixes #7901
+    Assisted-by: OpenAI Codex
+    Co-authored-by: david.castro <david.castro@refinery89.com>
+    
+    (cherry picked from commit cbc8c3fbd9efee1bd526321e25c87caff8e2bc60)
+
+commit cf04774b360384e2156a40017ba0992086137064
+Author: Anubhav Lal <67056859+anubhavlal07@users.noreply.github.com>
+Date:   Mon Nov 9 22:49:11 2026 +0530
+
+    serve s3: fix CompleteMultipartUpload failing with InvalidPart while parts are being sent
+    
+    Completion now waits for acknowledged parts still being written instead of failing.
+    
+    Fixes #10257
+    
+    (cherry picked from commit 65d4b73a447bc9fd3260bffe23775765b1576cd6)
+
+commit 93461ca76603753365bd238c169c018dadd23d86
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 6 15:57:32 2026 +0000
+
+    build: stop the librclone tests marking the Linux release binaries as modified
+    
+    librclone/python/test_rclone.py builds ./librclone.so with
+    -buildmode=c-shared, which also writes librclone.h. The test removes
+    the .so but not the header, so the CI Linux job built the release
+    binaries from a tree with an untracked file and they reported
+    vcs.modified=true in their build info.
+    
+    Ignore librclone.h so it no longer counts as a modification.
+    
+    (cherry picked from commit 7d9963121a5dca98053b69d5cbdd3af26cbad773)
+
+commit b1e213992b015d0fdefbed066bb2d07db6ff0b43
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 6 15:52:50 2026 +0000
+
+    build: stop make fetch_binaries downloading the beta site's index files
+    
+    The beta site now has index.html and index.json directory listings
+    made by rclone index. fetch_binaries copied them into build/ where
+    make upload and make upload_github would have published them with the
+    release.
+    
+    (cherry picked from commit 98d4e8f369fff40622be7f5decb0873e6151f797)
+
+commit 2b88a18998f5f01472ab4009983277d48f9dc72b
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 6 15:45:30 2026 +0000
+
+    docs: wait for CI on master to pass before pushing the release tag
+    
+    Commits which were only local, such as security fixes, aren't tested
+    by CI until master is pushed. Pushing the tag at the same time meant a
+    CI failure in them could stop the release binaries being built, which
+    happened for the Windows build of v1.76.0.
+    
+    (cherry picked from commit ea9f816061d85c6968f46857fc4494759661512a)
+
+commit c98a30caff3a5766f69e7550bd8d9e1d8a71c3a6
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 6 15:39:27 2026 +0000
+
+    lib/http: fix auth timing tests failing on Windows
+    
+    The tests timed one rejection at a time, but checking a --user/--pass
+    password takes less than the resolution of the clock on Windows, so
+    the known and unknown users both measured 0s and the comparison
+    failed.
+    
+    Time many rejections with testing.Benchmark instead, which runs
+    enough of them to measure on a coarse clock.
+    
+    (cherry picked from commit dfbe3ae1d0bcbe12fc6e630d7c70907f3e75c231)
+
+commit d07d2b364d789cd86c100b5308a072150fb7408c
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Fri Nov 6 15:39:27 2026 +0000
+
+    local: fix TestRemoveThroughPlantedSymlinkBlocked failing on Windows
+    
+    On Windows os.Root.Symlink always makes a file symlink when the
+    target is an absolute path outside the root, and Windows can't
+    traverse a file symlink as a directory. The planted link can't reach
+    the outside files, so the test failed setting up the attack with "The
+    filename, directory name, or volume label syntax is incorrect".
+    
+    Skip the test on Windows as the other planted symlink tests do.
+    
+    (cherry picked from commit 6a4b77208e2f4b0e1361c02ff78c01628ce6f36b)
+
+commit d2db45520ba50092b1772b0326abb40a5da2d7c2
+Author: Nick Craig-Wood <nick@craig-wood.com>
+Date:   Tue Dec 8 14:59:14 2026 +0000
+
+    Start v1.76.1-DEV development

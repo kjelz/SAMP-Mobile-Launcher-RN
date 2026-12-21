@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Vice Roleplay VN</string>
+
+    <string name="players_list_header_dialog">Danh sách người chơi</string>
+    <string name="players_list_header_first_column">ID</string>
+    <string name="players_list_header_fourth_column">Ping</string>
+    <string name="players_list_header_second_column">Tên người chơi</string>
+    <string name="players_list_header_third_column">Cấp độ</string>
+    <string name="players_list_search_hint">Tìm người chơi</string>
+</resources>
