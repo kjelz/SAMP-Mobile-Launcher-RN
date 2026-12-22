@@ -9,7 +9,7 @@ export const appRegisterDeviceForRemoteMessages = (): AppThunk => async () => {
 
   return await notifee.createChannel({
     id: PACKAGE_NAME + '-default',
-    name: PROJECT_NAME + ' Chanel',
+    name: PROJECT_NAME + ' Kênh thông báo',
     importance: AndroidImportance.HIGH,
   });
 };
@@ -19,7 +19,7 @@ export const createPushNotificationLoader = (): AppThunk => async dispatch => {
 
   return await notifee.createChannel({
     id: PACKAGE_NAME + '-notification',
-    name: PROJECT_NAME + ' Chanel',
+    name: PROJECT_NAME + ' Kênh thông báo',
   });
 };
 
@@ -29,8 +29,8 @@ export const onUploadTaskEventLoader =
     if (event.status === 'download') {
       await notifee.displayNotification({
         id: PACKAGE_NAME + '-notification',
-        body: `${event.file} [${event.sizeFile} из ${event.currentFile}]`,
-        title: 'Загрузка файлов игры...',
+        body: `${event.file} [${event.sizeFile} trên ${event.currentFile}]`,
+        title: 'Đang tải tệp trò chơi...',
         android: {
           channelId: PACKAGE_NAME + '-notification',
           ongoing: true,
@@ -49,7 +49,7 @@ export const onUploadTaskEventLoader =
       await notifee.displayNotification({
         id: PACKAGE_NAME + '-notification',
         body: ' ',
-        title: 'Загрузка файлов завершена',
+        title: 'Tải tệp hoàn tất',
         android: {
           channelId: PACKAGE_NAME + '-notification',
           ongoing: true,

@@ -21,15 +21,15 @@ export const AlertUpdate = React.memo(() => {
   return (
     <AlertLauncher
       show={show}
-      title="Внимание"
+      title="Chú ý"
       useNativeDriver={true}
       closeOnTouchOutside={false}
       closeOnHardwareBackPress={false}
-      message="Доступно новая версия лаунчера. Для комфортной игры на нашем проекте, советуем обновить приложения"
+      message="Đã có phiên bản mới của launcher. Để chơi game thoải mái trên dự án của chúng tôi, bạn nên cập nhật ứng dụng"
       showConfirmButton={true}
-      confirmText="Обновить"
+      confirmText="Cập nhật"
       showCancelButton={true}
-      cancelText="Позже"
+      cancelText="Để sau"
       onCancelPressed={onConfirmPressed}
       onConfirmPressed={onPressCancel}
     />

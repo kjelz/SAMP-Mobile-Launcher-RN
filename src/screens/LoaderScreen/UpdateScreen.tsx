@@ -45,14 +45,15 @@ export const UpdateScreen = React.memo(() => {
       <LoaderContainer>
         <KeepAwake />
         <Text style={[styles.title, styles.titleUppercase]}>
-          Обновление игры
+          Đang cập nhật trò chơi
         </Text>
         <View>
           <Text style={styles.progressTitle}>
             <Text style={styles.progressName}>{download.fileName}</Text>
             <Text style={styles.progressMemory}>
               {' '}
-              [{formatSizeUnits(currentBytes)} из {formatSizeUnits(needBytes)}]
+              [{formatSizeUnits(currentBytes)} trên{' '}
+              {formatSizeUnits(needBytes)}]
             </Text>
           </Text>
 
@@ -69,7 +70,7 @@ export const UpdateScreen = React.memo(() => {
           />
 
           <Text style={styles.progressSubtitle}>
-            Обновление файлов игры [{download.numberOfDownloads || 0} из{' '}
+            Đang cập nhật tệp trò chơi [{download.numberOfDownloads || 0} trên{' '}
             {compare.rejectCount}]
           </Text>
           <Text style={styles.progressPercent}>

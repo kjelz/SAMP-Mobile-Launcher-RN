@@ -45,12 +45,12 @@ export const LoaderContainer = React.memo((props: LoaderContainerType) => {
           </View>
           <View style={styles.footer}>
             <Text style={styles.description}>
-              <Text style={styles.accent}>Внимание!</Text> НЕ СВОРАЧИВАЙТЕ И НЕ
-              ЗАКРЫВАЙТЕ{'\n'}
-              ПРИЛОЖЕНИЕ ДО ЕГО ПОЛНОГО ЗАПУСКА{'\n'}
-              Если у Вас возникли проблемы, советуем{'\n'} обратиться в{' '}
+              <Text style={styles.accent}>Chú ý!</Text> KHÔNG THU NHỎ VÀ KHÔNG
+              ĐÓNG{'\n'}
+              ỨNG DỤNG CHO ĐẾN KHI KHỞI ĐỘNG HOÀN TẤT{'\n'}
+              Nếu bạn gặp sự cố, vui lòng{'\n'} liên hệ với{' '}
               <Text onPress={supportHandler} style={styles.link}>
-                Техническую поддержку
+                Hỗ trợ kỹ thuật
               </Text>
             </Text>
           </View>
