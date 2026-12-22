@@ -42,6 +42,9 @@
         android:allowClearUserData="true" 
         
         tools:targetApi="m">
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
         <activity android:name=".MainActivity" android:screenOrientation="portrait"
                   android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode" android:exported="true"
                   android:launchMode="singleTask"
