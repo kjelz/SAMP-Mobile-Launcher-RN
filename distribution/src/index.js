@@ -140,7 +140,7 @@ const toGlob = p => path.resolve(p).replace(/\\/g, '/');
 						bonus: true,
 						name: 'Vice RP - Server',
 						description: 'SA-MP Mobile',
-						address: '176.32.39.214:7777', // Đổi thành IP:Port server của bạn
+						address: '161.97.73.126:7777', // Đổi thành IP:Port server của bạn
 						sampVersion: '0.3.7',
 					},
 				],
