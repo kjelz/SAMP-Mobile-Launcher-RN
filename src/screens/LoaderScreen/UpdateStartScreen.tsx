@@ -28,11 +28,11 @@ export const UpdateStartScreen = React.memo(
 
     return (
       <LoaderContainer>
-        <Text style={styles.title}>Доступно обновление!</Text>
+        <Text style={styles.title}>Đã có bản cập nhật!</Text>
         <Text style={styles.alert}>
-          Нажмите
-          <Text style={styles.accent}> обновить</Text>, чтобы подтвердить
-          {'\n'} загрузку файлов.
+          Nhấn
+          <Text style={styles.accent}> cập nhật</Text> để xác nhận
+          {'\n'} tải xuống các tệp.
         </Text>
         <View style={styles.buttons}>
           <ButtonLauncher
@@ -40,7 +40,7 @@ export const UpdateStartScreen = React.memo(
             background={'#5476db'}
             IconLeft={DownloadSvg}
             onPress={onPressDownload}>
-            Обновить
+            Cập nhật
           </ButtonLauncher>
         </View>
       </LoaderContainer>

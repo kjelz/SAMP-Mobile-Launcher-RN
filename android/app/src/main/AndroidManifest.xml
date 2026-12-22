@@ -45,6 +45,14 @@
         <meta-data
             android:name="firebase_crashlytics_collection_enabled"
             android:value="false" />
+        <service android:name="com.google.firebase.components.ComponentDiscoveryService">
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.crashlytics.CrashlyticsRegistrar"
+                tools:node="remove" />
+            <meta-data
+                android:name="com.google.firebase.components:com.google.firebase.crashlytics.ndk.CrashlyticsNdkRegistrar"
+                tools:node="remove" />
+        </service>
         <activity android:name=".MainActivity" android:screenOrientation="portrait"
                   android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode" android:exported="true"
                   android:launchMode="singleTask"
